@@ -46,7 +46,10 @@ function renderDetails(body: HTMLElement, result: CircuitTestResult) {
   const doc = body.ownerDocument;
   const p = (text: string) => { const node = doc.createElement("p"); node.textContent = text; body.append(node); };
   if (result.message) p(result.message);
-  if (result.status !== "error") p(`${result.checkedRows - result.failedRows} of ${result.checkedRows} truth-table rows match · ${result.gateCount} gate${result.gateCount === 1 ? "" : "s"}.`);
+  if (result.status !== "error") {
+    const parts = result.componentCount === undefined ? `${result.gateCount} gate${result.gateCount === 1 ? "" : "s"}` : `${result.componentCount} component${result.componentCount === 1 ? "" : "s"}, ${result.gateCount} gate${result.gateCount === 1 ? "" : "s"}`;
+    p(`${result.checkedRows - result.failedRows} of ${result.checkedRows} checks match${result.mode ? ` (${result.mode})` : ""} · ${parts}.`);
+  }
   if (result.problems.length) {
     const list = doc.createElement("ul");
     for (const text of result.problems) { const li = doc.createElement("li"); li.textContent = text; list.append(li); }
@@ -54,11 +57,13 @@ function renderDetails(body: HTMLElement, result: CircuitTestResult) {
   }
   if (result.failures.length) {
     const first = result.failures[0]!;
-    const inputs = Object.keys(first.inputs), outputs = Object.keys(first.expected);
+    const inputs = Object.keys(first.inputs), outputs = [...new Set(result.failures.flatMap(f => Object.keys(f.expected)))];
     const table = doc.createElement("table");
     table.className = "lh-circuit-result__rows";
     const head = doc.createElement("tr");
     const th = (text: string, className = "") => { const c = doc.createElement("th"); c.textContent = text; if (className) c.className = className; head.append(c); };
+    const rows = result.failures.some(f => f.row !== undefined);
+    if (rows) th("Row");
     for (const name of inputs) th(name);
     for (const name of outputs) th(`${name} expected`, "is-output");
     for (const name of outputs) th(`${name} got`, "is-output");
@@ -67,6 +72,7 @@ function renderDetails(body: HTMLElement, result: CircuitTestResult) {
     for (const row of result.failures) {
       const tr = tbody.insertRow();
       const td = (text: string, className = "") => { const c = tr.insertCell(); c.textContent = text; if (className) c.className = className; };
+      if (rows) td(String(row.row ?? ""));
       for (const name of inputs) td(String(row.inputs[name] ?? ""));
       for (const name of outputs) td(String(row.expected[name] ?? ""), "is-output");
       for (const name of outputs) {

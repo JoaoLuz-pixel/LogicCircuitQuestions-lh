@@ -24,19 +24,20 @@ const ctx = {
 };
 
 const payload = {
-  inputs: ["A", "B", "Cin"],
-  outputs: ["S", "Cout"],
-  tests: { expect: [{ output: "S", expression: "A xor B xor Cin" }, { output: "Cout", expression: "(A and B) or (Cin and (A xor B))" }] },
-  modelSolution: "S = A ⊕ B ⊕ Cin\nCout = A·B + Cin·(A ⊕ B)",
+  inputs: ["A[4]", "B[4]", "Cin"],
+  outputs: ["S[4]", "Cout"],
+  tests: { expect: [{ output: "S", value: "A + B + Cin" }, { output: "Cout", value: "(A + B + Cin) >> 4" }] },
+  modelSolution: "Use one 4-bit adder: `S = A + B + Cin`, `Cout` is the carry.",
 };
-const input = { type: "check", nodeId: "n1", question: "Build a **full adder**.", payload };
+window.__payload = payload;
+const input = { type: "check", nodeId: "n1", question: "Build a **4-bit adder**.", payload };
 
 const { activate } = await import("/dist/main.js");
 const deactivate = activate(ctx);
 window.__published = [];
 const editorAbort = new AbortController();
 window.__editor = await renderers.question.mountAnswerEditor(document.getElementById("editor"), {
-  chatId: "c", questionId: "q", variant: "teach", contractVersion: 1, input, signal: editorAbort.signal,
+  chatId: "c", questionId: "q", variant: "teach", contractVersion: 2, input, signal: editorAbort.signal,
   active: true, answer: { status: "empty" },
   onChange(state) { window.__published.push(JSON.parse(JSON.stringify(state))); },
 });
@@ -46,10 +47,19 @@ window.__mountAnswered = async (answer, grading) => {
   answeredAbort?.abort();
   answeredAbort = new AbortController();
   await renderers.question.mountAnswered(document.getElementById("answered"), {
-    chatId: "c", questionId: "q", variant: "teach", contractVersion: 1, input, signal: answeredAbort.signal,
+    chatId: "c", questionId: "q", variant: "teach", contractVersion: 2, input, signal: answeredAbort.signal,
     answer, grading,
     headerContainer: document.getElementById("answered-header"),
     footerContainer: document.getElementById("answered-footer"),
+  });
+};
+window.__mountV1 = async (answer, grading) => {
+  answeredAbort?.abort();
+  answeredAbort = new AbortController();
+  const v1 = { inputs: ["A", "B", "Cin"], outputs: ["S", "Cout"], tests: { expect: [{ output: "S", expression: "A xor B xor Cin" }, { output: "Cout", expression: "A and B" }] }, allowedGates: ["XOR", "AND", "OR"], modelSolution: "S = A ⊕ B ⊕ Cin" };
+  await renderers.question.mountAnswered(document.getElementById("answered"), {
+    chatId: "c", questionId: "q1", variant: "teach", contractVersion: 1, input: { ...input, payload: v1 }, signal: answeredAbort.signal,
+    answer, grading, headerContainer: document.getElementById("answered-header"), footerContainer: document.getElementById("answered-footer"),
   });
 };
 window.__teardown = () => { editorAbort.abort(); answeredAbort?.abort(); deactivate(); return document.querySelectorAll(".lh-circuit, .mock-badge, .lh-circuit-disclosure").length; };

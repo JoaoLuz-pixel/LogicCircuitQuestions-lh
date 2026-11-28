@@ -1,5 +1,5 @@
 import type { PluginFrontendContext, PluginProblemRenderer, PluginQuestionRenderer } from "learnharness-plugin-api";
-import { PROBLEM_TYPE_ID, QUESTION_TYPE_ID } from "./contract.ts";
+import { PROBLEM_TYPE_ID, QUESTION_TYPE_ID, SUPPORTED_RENDER_VERSIONS } from "./contract.ts";
 import { mountAnswerEditor, mountCircuitView, mountSubmissionEditor } from "./editor.ts";
 import { readTestResult, type CircuitTestResult } from "./grader.ts";
 import { mountSavedQuestion } from "./question-view.ts";
@@ -19,7 +19,7 @@ function mountRecordedCheck(container: HTMLElement, ctx: PluginFrontendContext, 
 export function activate(ctx: PluginFrontendContext): () => void {
   const unregisterQuestion = ctx.registerQuestionRenderer({
     id: QUESTION_TYPE_ID,
-    supportedContractVersions: [1],
+    supportedContractVersions: SUPPORTED_RENDER_VERSIONS,
     mountAnswerEditor,
     mountAnswered(container, props) {
       if (props.signal.aborted) return;
@@ -38,7 +38,7 @@ export function activate(ctx: PluginFrontendContext): () => void {
   } satisfies PluginQuestionRenderer);
   const unregisterProblem = ctx.registerProblemRenderer({
     id: PROBLEM_TYPE_ID,
-    supportedContractVersions: [1],
+    supportedContractVersions: SUPPORTED_RENDER_VERSIONS,
     mountSubmissionEditor,
     mountSubmitted(container, props) {
       if (props.signal.aborted) return;
