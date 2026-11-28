@@ -240,3 +240,31 @@ test("0.1.0 answers convert to an equivalent project", () => {
   assert.deepEqual([out(s, "S"), out(s, "Cout")], [1, 0]);
   assert.ok(CATALOG.get("XOR"));
 });
+
+test("resizing: ports spread with the size, readable minimums, saved sizes validated", async () => {
+  const { layoutOf, layoutContext, sizeLimits } = await import("../src/model/project.ts");
+  const p = project(circuit("main", [inPin("A"), outPin("Y")], []));
+  const ctx = layoutContext(p);
+  const and = { id: "g", type: "AND", x: 0, y: 0, attrs: { inputs: 3 } };
+  const base = layoutOf(and, ctx);
+  const big = layoutOf({ ...and, w: 120, h: 120 }, ctx);
+  assert.equal(big.w, 120); assert.equal(big.h, 120);
+  assert.deepEqual(big.ports.filter(q => q.side === "left").map(q => q.x), base.ports.filter(q => q.side === "left").map(q => q.x));
+  assert.equal(big.ports.find(q => q.name === "out")!.x, 130, "the output follows the right edge");
+  const ys = big.ports.filter(q => q.side === "left").map(q => q.y);
+  assert.ok(ys[1]! - ys[0]! > 20, "inputs spread out");
+  assert.deepEqual(sizeLimits(and, ctx), { w: 60, h: 60, minW: 40, minH: 30 });
+  const small = layoutOf({ ...and, w: 10, h: 10 }, ctx);
+  assert.deepEqual([small.w, small.h], [40, 30], "a gate can shrink, but not below its minimum");
+  const adder = { id: "a", type: "ADDER", x: 0, y: 0 };
+  const limits = sizeLimits(adder, ctx)!;
+  assert.equal(limits.minW, limits.w, "labelled boxes never shrink below their natural size");
+  assert.equal(sizeLimits({ id: "n", type: "NOT", x: 0, y: 0 }, ctx), null);
+  assert.equal(sizeLimits({ id: "p", type: "PIN", x: 0, y: 0 }, ctx), null);
+
+  const pins = { inputs: [{ name: "A", width: 1 }], outputs: [{ name: "Y", width: 1 }] };
+  const withSize = (w: unknown) => ({ main: "main", circuits: [{ name: "main", components: [inPin("A"), outPin("Y"), { id: "g", type: "AND", x: 100, y: 0, w, h: 80 }], wires: [] }] });
+  assert.equal(readProject(withSize(100), pins).circuits[0]!.components[2]!.w, 100);
+  assert.throws(() => readProject(withSize(5), pins), /invalid size/);
+  assert.throws(() => readProject(withSize(1.5), pins), /invalid size/);
+});

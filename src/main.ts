@@ -5,6 +5,7 @@ import { readTestResult, type CircuitTestResult } from "./grader.ts";
 import { mountSavedQuestion } from "./question-view.ts";
 import { mountTestResult } from "./result-view.ts";
 import { mountModelSolution } from "./solution-view.ts";
+import { mountReleaseSettings } from "./ui/settings.ts";
 
 function mountRecordedCheck(container: HTMLElement, ctx: PluginFrontendContext, outcome: { result: unknown } | { error: string }, signal: AbortSignal, headerContainer?: HTMLElement): () => void {
   const result = "result" in outcome ? readTestResult(outcome.result) : null;
@@ -51,5 +52,9 @@ export function activate(ctx: PluginFrontendContext): () => void {
       } catch (error) { dispose(); throw error; }
     },
   } satisfies PluginProblemRenderer);
-  return () => { try { unregisterProblem(); } finally { unregisterQuestion(); } };
+  // Settings → this plugin: check for, update to, or go back to a release.
+  const unregisterSettings = typeof ctx.registerSettings === "function"
+    ? ctx.registerSettings((container: HTMLElement, signal: AbortSignal) => mountReleaseSettings(container, signal, (op, input) => ctx.call(op, input), ctx.manifest.version))
+    : () => {};
+  return () => { try { unregisterSettings(); unregisterProblem(); } finally { unregisterQuestion(); } };
 }

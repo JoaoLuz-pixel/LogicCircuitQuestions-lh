@@ -121,14 +121,18 @@ test("definitions validate through the host-called refinements", () => {
 test("backend registers both types and instructions, grades through the public hooks and cleans up", async () => {
   let grade!: (context: PluginQuestionGradingContext) => JsonValue | Promise<JsonValue>;
   let process!: (context: PluginProblemProcessingContext) => JsonValue | Promise<JsonValue>;
-  const agents: string[] = [];
+  const agents: string[] = [], operations: string[] = [];
   let disposed = 0;
   const cleanup = activate({
     registerQuestionType(value: PluginQuestionTypeDefinition) { assert.equal(value.teach?.toolName, "circuit_question"); grade = value.gradeAnswer as typeof grade; return () => { disposed++; }; },
     registerProblemType(value: PluginProblemTypeDefinition) { assert.equal(value.tool.toolName, "circuit_problem"); process = value.processSubmission as typeof process; return () => { disposed++; }; },
     registerInstructions(value: { agents: string[]; text: string }) { agents.push(...value.agents); return () => { disposed++; }; },
+    handle(name: string) { operations.push(name); return () => { disposed++; }; },
+    manifest: { id: "logic-circuits", version: "0.3.0", repository: "JoaoLuz-pixel/LogicCircuitQuestions-lh" },
+    directory: "/nonexistent/logic-circuits/dist",
   } as unknown as PluginBackendContext);
   assert.deepEqual(agents.sort(), ["practice", "teacher"]);
+  assert.deepEqual(operations.sort(), ["install-release", "releases"]);
   const signal = new AbortController().signal;
   const graded = readTestResult(await grade({ chatId: "c", questionId: "q", variant: "teach", contractVersion: 2, input: { type: "check", nodeId: "n", question: "?", payload: { ...adderPayload, modelSolution: "x" } }, answer: rippleAdder, signal }));
   assert.equal(graded?.status, "passed");
@@ -138,5 +142,5 @@ test("backend registers both types and instructions, grades through the public h
   aborted.abort();
   assert.throws(() => grade({ chatId: "c", questionId: "q", variant: "teach", contractVersion: 2, input: { type: "check", nodeId: "n", question: "?", payload: adderPayload }, answer: rippleAdder, signal: aborted.signal }), { name: "AbortError" });
   cleanup();
-  assert.equal(disposed, 4);
+  assert.equal(disposed, 6);
 });

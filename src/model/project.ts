@@ -7,7 +7,8 @@ import { CATALOG, defaultAttrs, splitOf, type AttrSpec, type Attrs, type Compone
  * become the block's ports when the circuit is placed as a SUB component.
  * Wires join two ports, written "<componentId>.<port>".
  */
-export type Component = { id: string; type: string; x: number; y: number; attrs?: Attrs };
+/** w/h: the learner's size for a resizable component (absent = its natural size). */
+export type Component = { id: string; type: string; x: number; y: number; w?: number; h?: number; attrs?: Attrs };
 export type Wire = { a: string; b: string };
 export type CircuitDoc = { name: string; components: Component[]; wires: Wire[] };
 export type Project = { main: string; circuits: CircuitDoc[] };
@@ -15,7 +16,7 @@ export type PinDecl = { name: string; width: number };
 export type Pins = { inputs: PinDecl[]; outputs: PinDecl[] };
 
 export const MAIN = "main";
-export const LIMITS = { circuits: 32, components: 400, wires: 1500, coordinate: 20000, depth: 12 };
+export const LIMITS = { circuits: 32, components: 400, wires: 1500, coordinate: 20000, depth: 12, size: 800 };
 export const ID_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,15}$/;
 export const CIRCUIT_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,23}$/;
 export const PIN_DECL_PATTERN = /^([A-Za-z_][A-Za-z0-9_]{0,15})(?:\[([1-9][0-9]?)\])?$/;
@@ -62,7 +63,52 @@ export function layoutContext(project: Project): LayoutContext {
 
 export function layoutOf(component: Component, ctx: LayoutContext): Layout {
   const def = CATALOG.get(component.type)!;
-  return def.layout(resolveAttrs(def, component.attrs), ctx);
+  const base = def.layout(resolveAttrs(def, component.attrs), ctx);
+  if (component.w === undefined && component.h === undefined) return base;
+  const limits = sizeLimits(component, ctx);
+  if (!limits) return base;
+  const clamp = (v: number | undefined, lo: number, natural: number) => Math.min(LIMITS.size, Math.max(lo, v ?? natural));
+  return resized(base, clamp(component.w, limits.minW, base.w), clamp(component.h, limits.minH, base.h));
+}
+
+/** Components drawn as a gate outline whose width and height may change. */
+const RESIZABLE_GATES = new Set(["AND", "OR", "NAND", "NOR", "XOR", "XNOR"]);
+const RESIZABLE_CATEGORIES = new Set(["Plexers", "Arithmetic", "Memory"]);
+const RESIZABLE_TYPES = new Set(["SUB", "EXTENDER", "ODDPARITY", "EVENPARITY"]);
+export function isResizable(type: string): boolean {
+  const def = CATALOG.get(type);
+  return !!def && (RESIZABLE_GATES.has(type) || RESIZABLE_TYPES.has(type) || RESIZABLE_CATEGORIES.has(def.category));
+}
+
+/**
+ * Natural and smallest sizes. Boxes with labelled ports and blocks never shrink
+ * below their natural size, so every label stays readable; plain gates may shrink
+ * down to 10 units between inputs.
+ */
+export function sizeLimits(component: Component, ctx: LayoutContext): { w: number; h: number; minW: number; minH: number } | null {
+  if (!isResizable(component.type)) return null;
+  const def = CATALOG.get(component.type)!;
+  const base = def.layout(resolveAttrs(def, component.attrs), ctx);
+  if (!RESIZABLE_GATES.has(component.type)) return { w: base.w, h: base.h, minW: base.w, minH: base.h };
+  const inputs = base.ports.filter(p => p.side === "left").length;
+  return { w: base.w, h: base.h, minW: 40, minH: Math.max(20, inputs * 10) };
+}
+
+/** Stretch a layout: ports keep their side, spread along it in proportion. */
+export function resized(base: Layout, w: number, h: number): Layout {
+  if (w === base.w && h === base.h) return base;
+  const along = (v: number, from: number, to: number) => (from > 0 ? Math.round((v * to) / from) : v);
+  return {
+    w, h,
+    ports: base.ports.map(p => {
+      switch (p.side) {
+        case "left": return { ...p, y: along(p.y, base.h, h) };
+        case "right": return { ...p, x: p.x - base.w + w, y: along(p.y, base.h, h) };
+        case "top": return { ...p, x: along(p.x, base.w, w) };
+        case "bottom": return { ...p, x: along(p.x, base.w, w), y: p.y - base.h + h };
+      }
+    }),
+  };
 }
 
 export function portOf(component: Component, name: string, ctx: LayoutContext): PortSpec | undefined {
@@ -149,7 +195,12 @@ export function readProject(value: unknown, pins: Pins): Project {
       if (!def) throw new Error(`${where} has an unknown type ${String(c.type)}.`);
       if (typeof c.x !== "number" || typeof c.y !== "number" || !Number.isFinite(c.x) || !Number.isFinite(c.y) || c.x < 0 || c.y < 0 || c.x > LIMITS.coordinate || c.y > LIMITS.coordinate) throw new Error(`${where} has an invalid position.`);
       const attrs = validateAttrs(def, c.attrs, where);
-      components.push({ id: c.id, type: def.type, x: c.x, y: c.y, ...(Object.keys(attrs).length ? { attrs } : {}) });
+      for (const key of ["w", "h"] as const) {
+        const v = c[key];
+        if (v !== undefined && (typeof v !== "number" || !Number.isInteger(v) || v < 10 || v > LIMITS.size)) throw new Error(`${where} has an invalid size.`);
+      }
+      const size = isResizable(def.type) ? { ...(typeof c.w === "number" ? { w: c.w } : {}), ...(typeof c.h === "number" ? { h: c.h } : {}) } : {};
+      components.push({ id: c.id, type: def.type, x: c.x, y: c.y, ...size, ...(Object.keys(attrs).length ? { attrs } : {}) });
     }
     circuits.push({ name: raw.name, components, wires: [] });
     const wires = raw.wires;

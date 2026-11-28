@@ -12,7 +12,8 @@ plugin does for code.
 - **Practice:** practice agents get a `circuit_problem` tool (type `circuit`, label *Circuit problem*).
   It allows repeated submissions, and only the native `conclude` tool closes the problem.
 - **Checking is a pure in-process simulation.** Nothing is executed on your machine: no
-  files, processes, runtimes or network.
+  files, processes, runtimes or network. The only network and file access is the *Version*
+  settings page, when you open it or choose a release there (see below).
 
 ## Components
 
@@ -53,13 +54,23 @@ TTL chips, HDL, SoC). Components always face east.
 - **Building:** pick a category and click a component to add it. Drag a part to move it, or
   use the arrow keys. To wire, drag from one port to another, or click one port and then the
   other. Wiring an input that already has a wire replaces it.
-- **Properties:** the panel under the canvas edits the selected part's attributes: data bits,
-  inputs, select bits, trigger, label, splitter ends, ROM contents, and so on.
+- **Properties:** a bar floating over the bottom of the canvas edits the selected part's
+  attributes: data bits, inputs, select bits, trigger, label, splitter ends, ROM contents, and so
+  on. It never changes the height of the answer card.
+- **Resizing:** a selected gate, plexer, arithmetic or memory box, or circuit block shows a
+  handle on its bottom-right corner; drag it to resize the part, and its ports spread out along
+  the new edges. Boxes with labelled ports and blocks never get smaller than their natural size,
+  so every label stays readable; AND/OR/NAND/NOR/XOR/XNOR gates can also shrink a little.
+  **Natural size** in the properties bar undoes it.
+- **Canvas height:** drag the thin grip on the canvas's bottom edge (or focus it and use ↑/↓).
+- **Toolbars:** circuits and zoom on the first row; categories plus **Delete / Undo / Redo** on
+  the second; the category's components on the third. A row that doesn't fit scrolls sideways
+  instead of wrapping.
 - **Deleting and undo:** **Delete** removes the selection. **Undo/Redo** buttons work, as do
   Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z.
-- **Zoom:** `−` / `100%` / `+` / `Fit`, Ctrl/Cmd + mouse wheel (or pinch) around the pointer,
-  and `+`, `−`, `0` on the canvas. Drag the background to pan. The plain mouse wheel still
-  scrolls the page.
+- **Zoom:** the mouse wheel (or pinch) over the canvas zooms around the pointer and never scrolls
+  the page. Also `−` / `100%` / `+` / `Fit`, and `+`, `−`, `0` on the canvas. Drag the
+  background to pan.
 - **Simulating:** click an input pin's bits to toggle them, hold a Button, flip DIP switches.
   **Tick** / **Run** drive the clock, and **Reset** clears memory. Wires are green for 1, dark
   green for 0, blue when floating and red on error. Buses are thick, and a width mismatch shows
@@ -108,6 +119,8 @@ Teacher (`circuit_question`) payload; the host adds `question`, `type` and `node
 - **Clocks in tests.** During tests, Clock components follow the `clock` input.
 - **Always allowed.** Pins, probes, tunnels, splitters, text, displays and blocks are allowed
   whatever `allowedComponents` says.
+- **Sizes.** A resized component carries `w` and `h` (whole numbers, 10–800). Both are optional;
+  a size below the part's readable minimum is drawn at the minimum.
 
 Practice (`circuit_problem`) takes the same payload without `modelSolution`. There it is the
 host's common field, revealed by `conclude`.
@@ -176,8 +189,7 @@ The plugin ID is **`logic-circuits`**, and the folder name must match it.
 
 **From a release zip** (apps with *Install plugin from file…*, such as the fork ≥ 0.7.1):
 Settings → Community plugins → *Install plugin from file…* → choose
-`logic-circuits-<version>.zip`, then enable it. These apps also offer updates from this
-repository's GitHub releases.
+`logic-circuits-<version>.zip`, then enable it.
 
 **Any version ≥ 0.6.0:** extract the zip so that
 `<plugins-directory>/logic-circuits/dist/manifest.json` exists. Find the plugins directory in
@@ -192,6 +204,29 @@ npm run build
 ```
 
 Restart LearnHarness after updating code that is already loaded. Updates replace only `dist/`.
+
+## Updating and going back to an older version
+
+Settings → Community plugins → **Logic circuit questions** shows the plugin's own *Version*
+page, on every app version from 0.6.0 on:
+
+- the installed version, and whether a newer release is out (checked when the page opens;
+  **Check for updates** asks again);
+- **Update to vX** for the newest release;
+- every release from **0.3.0** on, with its notes, each with **Update** or **Downgrade**
+  (a downgrade asks first).
+
+Releases come from this repository's published GitHub releases; drafts are never offered.
+Releases before 0.3.0 are not listed: they have no version page, so after going back to one you
+could not return from inside the app.
+
+Installing downloads the release's `logic-circuits-<version>.zip` from github.com and checks it:
+the right plugin and version, safe file names, all four files present, and the minimum app
+version when the app's version can be read. It then swaps the `dist/` folder, keeping `data/`.
+If anything fails, the installed version stays as it was. **Restart LearnHarness** to load the
+new version. Development installs (a source checkout or a linked `dist/`) can't switch from
+here: use git and `npm run build`. The fork's own *Update* button keeps working too, and only
+ever goes forward.
 
 ## Development
 
@@ -209,11 +244,15 @@ npm run install:local -- "<plugins-directory>"
 `test:browser` uses `$ELECTRON` or the Electron in a sibling `../learnharness` checkout. It
 drives a mock host page through the editor, using real mouse and keyboard input:
 - categories, a 4-bit adder with its width set in the properties panel, and wiring;
-- poking bus bits, zoom, Ctrl+wheel and Fit;
+- one-line toolbar rows that scroll sideways, the properties bar that doesn't grow the card,
+  resizing a part with its handle and its readable minimum, and the canvas grip;
+- poking bus bits, zoom, the wheel zooming without scrolling the page, and Fit;
 - creating and renaming a circuit, giving it pins and gates, its truth table, dragging a pin,
   placing it as a block, and the loop guard;
 - delete, undo and redo, the clock Tick, and host Escape/Enter;
 - grading with the built backend, the answered and failed views, and 0.1.0 history;
+- the Version settings page (with a mock backend: the real download and swap are covered by
+  `tests/update.test.ts` against a fake GitHub and a temporary plugin folder);
 - cleanup.
 
 Pass a directory to save screenshots. It does not exercise the real host's submission flow.
@@ -231,6 +270,8 @@ For that, install the plugin in an app profile you can throw away.
 - [`src/ui/canvas.ts`](src/ui/canvas.ts) and [`src/ui/draw.ts`](src/ui/draw.ts): the editor and
   the component drawings. [`src/editor.ts`](src/editor.ts) and [`src/main.ts`](src/main.ts)
   adapt them to the host.
+- [`src/update/`](src/update/) and [`src/ui/settings.ts`](src/ui/settings.ts): the Version
+  settings page and the release switcher (GitHub releases, zip reader, `dist/` swap).
 - [`src/result-view.ts`](src/result-view.ts), [`src/solution-view.ts`](src/solution-view.ts),
   [`src/question-view.ts`](src/question-view.ts) and [`src/disclosure.ts`](src/disclosure.ts):
   the answered/submitted presentation.

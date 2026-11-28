@@ -62,6 +62,8 @@ export const projectSchema = {
                 id: { type: "string", pattern: "^[A-Za-z_][A-Za-z0-9_]{0,15}$", description: "Unique in its circuit. Main-circuit pins use the pin name as id." },
                 type: { type: "string", enum: COMPONENT_TYPES },
                 x: { type: "number" }, y: { type: "number" },
+                w: { type: "integer", minimum: 10, maximum: 800, description: "Optional width of a resized gate, box or block." },
+                h: { type: "integer", minimum: 10, maximum: 800, description: "Optional height of a resized gate, box or block." },
                 attrs: attrsSchema,
               },
               required: ["id", "type", "x", "y"],

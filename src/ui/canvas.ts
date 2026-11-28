@@ -1,5 +1,5 @@
 import { CATALOG, CATEGORIES, COMPONENTS, defaultAttrs, evenSplit, splitOf, type AttrSpec, type Attrs, type AttrValue, type Category, type Layout, type Side } from "../model/catalog.ts";
-import { canPlace, circuitOf, clone, CIRCUIT_NAME_PATTERN, layoutContext, layoutOf, prune, resolveAttrs, splitRef, type CircuitDoc, type Component, type Pins, type Project } from "../model/project.ts";
+import { canPlace, circuitOf, clone, CIRCUIT_NAME_PATTERN, layoutContext, layoutOf, LIMITS, prune, resolveAttrs, sizeLimits, splitRef, type CircuitDoc, type Component, type Pins, type Project } from "../model/project.ts";
 import { compile, Simulation } from "../sim/engine.ts";
 import { filled, tooltip, type Bit, type Value } from "../sim/value.ts";
 import { drawBody, shortValue, svgFactory, valueClass } from "./draw.ts";
@@ -31,6 +31,7 @@ type Selection = { kind: "comp"; id: string } | { kind: "wire"; index: number } 
 type Tab = Category | "Circuits";
 const TAB_LABEL: Record<Tab, string> = { Wiring: "Wiring", Gates: "Gates", Plexers: "Plexers", Arithmetic: "Arithmetic", Memory: "Memory", "I/O": "Input/Output", Circuits: "Circuits" };
 const MIN_ZOOM = 0.25, MAX_ZOOM = 4;
+const MIN_VIEW_HEIGHT = 200, MAX_VIEW_HEIGHT = 1400;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const snap = (v: number) => Math.round(v / 10) * 10;
 
@@ -77,13 +78,15 @@ export function createCircuitCanvas(container: HTMLElement, options: CanvasOptio
   tabs.setAttribute("role", "tablist");
   tabs.setAttribute("aria-label", "Circuits");
   const circuitTools = html("div", "lh-circuit__group");
-  const zoomOut = button("−", "Zoom out (Ctrl/Cmd + wheel, or −)", () => zoomBy(1 / 1.25));
+  const zoomOut = button("−", "Zoom out (mouse wheel, or −)", () => zoomBy(1 / 1.25));
   const zoomLabel = button("100%", "Reset zoom to 100%", () => zoomTo(1));
-  const zoomIn = button("+", "Zoom in (Ctrl/Cmd + wheel, or +)", () => zoomBy(1.25));
+  const zoomIn = button("+", "Zoom in (mouse wheel, or +)", () => zoomBy(1.25));
   const fit = button("Fit", "Fit the circuit in view (0)", () => fitView(2));
   const zoomGroup = html("div", "lh-circuit__group lh-circuit__zoom");
   zoomGroup.append(zoomOut, zoomLabel, zoomIn, fit);
-  bar.append(tabs, circuitTools, html("span", "lh-circuit__spacer"), zoomGroup);
+  // Each toolbar row stays one line: what does not fit scrolls sideways.
+  const scroller = (...children: HTMLElement[]) => { const s = html("div", "lh-circuit__scroll"); s.append(...children); return s; };
+  bar.append(scroller(tabs, circuitTools), zoomGroup);
 
   const palette = html("div", "lh-circuit__palette");
   const cats = html("div", "lh-circuit__cats");
@@ -95,14 +98,23 @@ export function createCircuitCanvas(container: HTMLElement, options: CanvasOptio
   const undoButton = button("Undo", "Undo (Ctrl/Cmd+Z)", () => undo());
   const redoButton = button("Redo", "Redo (Ctrl/Cmd+Shift+Z)", () => redo());
   editTools.append(remove, undoButton, redoButton);
+  const catsRow = html("div", "lh-circuit__cats-row");
+  catsRow.append(scroller(cats), editTools);
   const partsRow = html("div", "lh-circuit__parts-row");
-  partsRow.append(parts, html("span", "lh-circuit__spacer"), editTools);
-  palette.append(cats, partsRow);
+  partsRow.append(scroller(parts));
+  palette.append(catsRow, partsRow);
 
   const viewport = html("div", "lh-circuit__viewport");
   const svg = svgEl("svg", { class: "lh-circuit__canvas", role: "application", "aria-label": options.label, tabindex: "0" }) as SVGSVGElement;
-  viewport.append(svg);
+  // The properties bar floats over the bottom of the canvas, so selecting a part
+  // never changes the height of the answer card.
   const props = html("div", "lh-circuit__props");
+  const grip = html("div", "lh-circuit__grip");
+  grip.title = "Drag to make the canvas taller or shorter";
+  grip.setAttribute("role", "separator");
+  grip.setAttribute("aria-orientation", "horizontal");
+  grip.setAttribute("aria-label", "Resize the canvas");
+  viewport.append(svg, props, grip);
   const foot = html("div", "lh-circuit__foot");
   const status = html("div", "lh-circuit__status");
   status.setAttribute("aria-live", "polite");
@@ -114,10 +126,10 @@ export function createCircuitCanvas(container: HTMLElement, options: CanvasOptio
   simTools.append(tick, run, resetButton, tableToggle);
   foot.append(status, html("span", "lh-circuit__spacer"), simTools);
   const tablePanel = html("div", "lh-circuit__table");
-  root.append(bar, palette, viewport, props, foot);
+  root.append(bar, palette, viewport, foot);
   container.append(root);
 
-  const say = (text: string, warn = false) => { status.textContent = text; status.classList.toggle("is-warning", warn); };
+  const say = (text: string, warn = false) => { status.textContent = text; status.title = text; status.classList.toggle("is-warning", warn); };
 
   // ---- model helpers ----------------------------------------------------------
   const circuit = (): CircuitDoc => circuitOf(project, current) ?? project.circuits[0]!;
@@ -448,7 +460,7 @@ export function createCircuitCanvas(container: HTMLElement, options: CanvasOptio
       const def = CATALOG.get(c.type);
       if (!def) continue;
       const attrs = resolveAttrs(def, c.attrs);
-      const layout = def.layout(attrs, ctx);
+      const layout = layoutOf(c, ctx);
       const g = svgEl("g", { class: `lh-comp${selection?.kind === "comp" && selection.id === c.id ? " is-selected" : ""}`, transform: `translate(${c.x} ${c.y})`, "data-comp": c.id });
       if (selection?.kind === "comp" && selection.id === c.id) g.append(svgEl("rect", { x: -6, y: -6, width: layout.w + 12, height: layout.h + 12, rx: 4, class: "lh-selection" }));
       const isGate = def.category === "Gates" && def.type !== "ODDPARITY" && def.type !== "EVENPARITY";
@@ -466,6 +478,11 @@ export function createCircuitCanvas(container: HTMLElement, options: CanvasOptio
         port.append(svgEl("title", {}, `${p.label && c.type === "SUB" ? p.label : p.name} · ${p.width} bit${p.width === 1 ? "" : "s"} · ${p.dir === "in" ? "input" : p.dir === "out" ? "output" : "connector"}\n${tooltip(v ?? [])}`));
         port.append(svgEl("circle", { cx: p.x, cy: p.y, r: 9, class: "lh-hit" }), svgEl("circle", { cx: p.x, cy: p.y, r: p.width > 1 ? 4 : 3.2, class: "lh-port-dot" }));
         g.append(port);
+      }
+      if (editable && selection?.kind === "comp" && selection.id === c.id && sizeLimits(c, ctx)) {
+        const handle = svgEl("g", { class: "lh-resize", "data-resize": c.id });
+        handle.append(svgEl("title", {}, "Drag to resize"), svgEl("rect", { x: layout.w - 2, y: layout.h - 2, width: 10, height: 10, rx: 2 }));
+        g.append(handle);
       }
       parts.append(g);
     }
@@ -545,6 +562,10 @@ export function createCircuitCanvas(container: HTMLElement, options: CanvasOptio
     const attrs = resolveAttrs(def, comp.attrs);
     props.append(html("span", "lh-circuit__props-title", comp.type === "SUB" ? `${comp.id} · block ${String(attrs.circuit)}` : `${comp.id} · ${def.name}`));
     if (isMainPin(comp)) { props.append(html("span", "lh-circuit__hint", "Pin from the question: its name and width are fixed.")); return; }
+    if (comp.w !== undefined || comp.h !== undefined) {
+      const id = comp.id;
+      props.append(button("Natural size", "Undo the resizing of this part", () => mutate((_d, here) => { const k = here.components.find(x => x.id === id); if (k) { delete k.w; delete k.h; } return `${id} is back to its natural size.`; })));
+    }
     for (const spec of def.attrs) {
       if (spec.key === "circuit") continue;
       const field = html("label", "lh-circuit__field");
@@ -666,7 +687,8 @@ export function createCircuitCanvas(container: HTMLElement, options: CanvasOptio
     | { kind: "comp"; id: string; offset: { x: number; y: number }; start: Project; moved: boolean; pointer: number; poke?: string }
     | { kind: "wire"; from: string; origin: { x: number; y: number; side: Side }; moved: boolean; pointer: number }
     | { kind: "pan"; sx: number; sy: number; px: number; py: number; moved: boolean; pointer: number }
-    | { kind: "poke"; comp: string; action: string; pointer: number };
+    | { kind: "poke"; comp: string; action: string; pointer: number }
+    | { kind: "resize"; id: string; start: Project; moved: boolean; pointer: number };
   let drag: Drag | null = null;
 
   const toWorld = (event: { clientX: number; clientY: number }) => {
@@ -713,6 +735,13 @@ export function createCircuitCanvas(container: HTMLElement, options: CanvasOptio
       return;
     }
     svg.focus({ preventScroll: true });
+    const resizeNode = editable ? target.closest("[data-resize]") : null;
+    if (resizeNode) {
+      drag = { kind: "resize", id: resizeNode.getAttribute("data-resize")!, start: project, moved: false, pointer: event.pointerId };
+      svg.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
     const ref = editable ? portAt(target) : null;
     if (ref) {
       if (pending) { const from = pending; pending = null; connect(from, ref); event.preventDefault(); return; }
@@ -759,6 +788,23 @@ export function createCircuitCanvas(container: HTMLElement, options: CanvasOptio
       if (drag.moved && tempWire) tempWire.setAttribute("d", wirePath(drag.origin, { ...p, side: OPPOSITE[drag.origin.side] }));
       return;
     }
+    if (drag.kind === "resize") {
+      const id = drag.id;
+      const c = circuit().components.find(k => k.id === id);
+      const limits = c && sizeLimits(c, layoutContext(project));
+      if (!c || !limits) return;
+      const w = Math.min(LIMITS.size, Math.max(limits.minW, snap(p.x - c.x)));
+      const h = Math.min(LIMITS.size, Math.max(limits.minH, snap(p.y - c.y)));
+      if ((c.w ?? limits.w) === w && (c.h ?? limits.h) === h) return;
+      drag.moved = true;
+      const draft = clone(project);
+      const sized = circuitOf(draft, current)!.components.find(k => k.id === id)!;
+      if (w === limits.w && h === limits.h) { delete sized.w; delete sized.h; }
+      else { sized.w = w; sized.h = h; }
+      project = draft;
+      render();
+      return;
+    }
     const x = Math.max(0, snap(p.x - drag.offset.x)), y = Math.max(10, snap(p.y - drag.offset.y));
     const id = drag.id;
     const c = circuit().components.find(k => k.id === id);
@@ -777,6 +823,7 @@ export function createCircuitCanvas(container: HTMLElement, options: CanvasOptio
     if (svg.hasPointerCapture(event.pointerId)) svg.releasePointerCapture(event.pointerId);
     if (d.kind === "poke") { poke(d.comp, d.action, false); return; }
     if (d.kind === "pan") { if (!d.moved && (selection || pending)) { selection = null; pending = null; render(); } return; }
+    if (d.kind === "resize") { if (d.moved) { const sized = project; project = d.start; commit(sized); } return; }
     if (d.kind === "comp") {
       if (d.moved) { const moved = project; project = d.start; commit(moved); }
       else if (d.poke) poke(d.id, d.poke, true);
@@ -789,17 +836,53 @@ export function createCircuitCanvas(container: HTMLElement, options: CanvasOptio
   };
   const onPointerCancel = (event: PointerEvent) => {
     if (!drag || event.pointerId !== drag.pointer) return;
-    if (drag.kind === "comp") project = drag.start;
+    if (drag.kind === "comp" || drag.kind === "resize") project = drag.start;
     if (drag.kind === "poke") poke(drag.comp, drag.action, false);
     drag = null;
     render();
   };
+  // The wheel over the canvas zooms it and never scrolls the page behind it.
   const onWheel = (event: WheelEvent) => {
-    if (!(event.ctrlKey || event.metaKey)) return; // plain wheel keeps scrolling the page
     event.preventDefault();
+    event.stopPropagation();
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
+    const delta = Math.max(-200, Math.min(200, event.deltaY * unit));
+    if (!delta) return;
     const p = toWorld(event);
-    zoomAround(zoom * Math.exp(-event.deltaY * 0.0015), p.x, p.y);
+    zoomAround(zoom * Math.exp(-delta * 0.0015), p.x, p.y);
   };
+  // The grip under the canvas changes its height.
+  let gripDrag: { pointer: number; y: number; height: number } | null = null;
+  const onGripDown = (event: PointerEvent) => {
+    if (disposed || event.button !== 0) return;
+    gripDrag = { pointer: event.pointerId, y: event.clientY, height: viewport.getBoundingClientRect().height };
+    // Follow the pointer anywhere on the page until it is released.
+    doc.addEventListener("pointermove", onGripMove);
+    doc.addEventListener("pointerup", onGripUp);
+    doc.addEventListener("pointercancel", onGripUp);
+    event.preventDefault();
+  };
+  const onGripMove = (event: PointerEvent) => {
+    if (!gripDrag || event.pointerId !== gripDrag.pointer) return;
+    viewport.style.height = `${Math.round(Math.min(MAX_VIEW_HEIGHT, Math.max(MIN_VIEW_HEIGHT, gripDrag.height + event.clientY - gripDrag.y)))}px`;
+  };
+  const onGripUp = (event: PointerEvent) => {
+    if (!gripDrag || event.pointerId !== gripDrag.pointer) return;
+    if (event.type === "pointerup") onGripMove(event); // the final position, even if moves were coalesced
+    gripDrag = null;
+    doc.removeEventListener("pointermove", onGripMove);
+    doc.removeEventListener("pointerup", onGripUp);
+    doc.removeEventListener("pointercancel", onGripUp);
+  };
+  const onGripKey = (event: KeyboardEvent) => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    const height = viewport.getBoundingClientRect().height + (event.key === "ArrowDown" ? 40 : -40);
+    viewport.style.height = `${Math.round(Math.min(MAX_VIEW_HEIGHT, Math.max(MIN_VIEW_HEIGHT, height)))}px`;
+  };
+  grip.tabIndex = 0;
+  grip.addEventListener("pointerdown", onGripDown);
+  grip.addEventListener("keydown", onGripKey);
   const onKeyDown = (event: KeyboardEvent) => {
     if (disposed || event.isComposing || event.target !== svg) return;
     const mod = event.metaKey || event.ctrlKey;
@@ -829,8 +912,8 @@ export function createCircuitCanvas(container: HTMLElement, options: CanvasOptio
   applyView();
   render();
   say(editable
-    ? "Pick a category, add parts, drag from a port to wire. Click input bits to toggle them. Ctrl/Cmd + wheel zooms, drag the background to pan."
-    : "Click input bits to toggle them and watch the signals. Ctrl/Cmd + wheel zooms, drag the background to pan.");
+    ? "Pick a category, add parts, drag from a port to wire. Click input bits to toggle them. The wheel zooms, drag the background to pan."
+    : "Click input bits to toggle them and watch the signals. The wheel zooms, drag the background to pan.");
 
   const activeField = () => {
     const a = doc.activeElement;
@@ -875,6 +958,11 @@ export function createCircuitCanvas(container: HTMLElement, options: CanvasOptio
       svg.removeEventListener("pointercancel", onPointerCancel);
       svg.removeEventListener("wheel", onWheel);
       svg.removeEventListener("keydown", onKeyDown);
+      grip.removeEventListener("pointerdown", onGripDown);
+      grip.removeEventListener("keydown", onGripKey);
+      doc.removeEventListener("pointermove", onGripMove);
+      doc.removeEventListener("pointerup", onGripUp);
+      doc.removeEventListener("pointercancel", onGripUp);
       root.remove();
     },
   };

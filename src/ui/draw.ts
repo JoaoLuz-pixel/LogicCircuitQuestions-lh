@@ -42,10 +42,10 @@ export function shortValue(v: Value | undefined): string {
   return v.length <= 4 ? v.slice().reverse().map(bitChar).join("") : `0x${n.toString(16).toUpperCase()}`;
 }
 
-/** Gate outlines in local coordinates, 60 wide. */
-function gateShape(type: string, h: number): { body: string; extra?: string; bubble?: [number, number] } {
+/** Gate outlines in local coordinates, `width` wide (60 unless resized). */
+function gateShape(type: string, h: number, width = 60): { body: string; extra?: string; bubble?: [number, number] } {
   const inverted = type === "NAND" || type === "NOR" || type === "XNOR" || type === "NOT" || type === "CTRLINV";
-  const w = inverted ? 51 : 60, mid = h / 2;
+  const w = inverted ? width - 9 : width, mid = h / 2;
   const bubble: [number, number] | undefined = inverted ? [w + 4.5, mid] : undefined;
   let shape: { body: string; extra?: string };
   switch (type) {
@@ -75,13 +75,13 @@ export function drawBody(comp: Component, def: ComponentDef, attrs: Attrs, layou
 
   switch (def.type) {
     case "AND": case "OR": case "NAND": case "NOR": case "XOR": case "XNOR": case "NOT": case "BUF": case "CTRLBUF": case "CTRLINV": {
-      const shape = gateShape(def.type, h);
+      const shape = gateShape(def.type, h, w);
       if (attrs.width !== 1) g.classList.add("is-wide");
       g.append(el("path", { d: shape.body, class: "lh-body" }));
       if (shape.extra) g.append(el("path", { d: shape.extra, class: "lh-line" }));
       if (shape.bubble) g.append(el("circle", { cx: shape.bubble[0], cy: shape.bubble[1], r: 4.5, class: "lh-body" }));
       const t = GATE_TEXT[def.type] ?? "";
-      if (t) text(def.type.startsWith("X") ? 32 : 26, h / 2, t, "lh-gate-text");
+      if (t && w >= 40 && h >= 24) text((def.type.startsWith("X") ? 32 : 26) * w / 60, h / 2, t, "lh-gate-text");
       break;
     }
     case "PIN": {

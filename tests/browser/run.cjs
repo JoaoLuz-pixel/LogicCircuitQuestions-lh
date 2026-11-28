@@ -23,6 +23,9 @@ require(path.join(root, "dist", "backend.cjs")).activate({
   registerQuestionType(d) { grade = d.gradeAnswer; return () => {}; },
   registerProblemType() { return () => {}; },
   registerInstructions() { return () => {}; },
+  handle() { return () => {}; },
+  manifest: { id: "logic-circuits", version: "0.0.0" },
+  directory: path.join(root, "dist"),
 });
 
 app.disableHardwareAcceleration();
@@ -118,6 +121,52 @@ app.whenReady().then(async () => {
   assert.equal(state.status, "ready");
   assert.equal((await main()).wires.length, 5);
 
+  // ---- toolbar rows: one line each, Delete/Undo/Redo beside the categories ----
+  assert.equal(await js(`!!document.querySelector("#editor .lh-circuit__cats-row button[data-test='Undo']")`), true, "Undo sits on the categories row");
+  await press("Gates");
+  // One line: no button starts below the bottom of another one in its row.
+  const rowLines = await js(`[...document.querySelectorAll("#editor .lh-circuit__bar, #editor .lh-circuit__cats-row, #editor .lh-circuit__parts-row")].map(r => { const b = [...r.querySelectorAll("button")].map(x => x.getBoundingClientRect()); return Math.max(...b.map(x => x.top)) < Math.min(...b.map(x => x.bottom)); })`);
+  assert.deepEqual(rowLines, [true, true, true], "every toolbar row stays one line");
+  assert.equal(await js(`(() => { const s = document.querySelector("#editor .lh-circuit__parts-row .lh-circuit__scroll"); return s.scrollWidth > s.clientWidth; })()`), true, "the Gates parts scroll sideways in a 760px card");
+  await press("Arithmetic");
+
+  // ---- the properties bar floats over the canvas: the card keeps its height ----
+  const cardHeight = () => js(`Math.round(document.querySelector("#editor .lh-circuit").getBoundingClientRect().height)`);
+  const withProps = await cardHeight();
+  await click(`[data-comp="c1"] .lh-body`);
+  assert.equal(await js(`document.querySelector("#editor .lh-circuit__props").hidden`), false);
+  await js("window.__editor.handleKeyDown('Escape')"); await settle();
+  assert.equal(await js(`document.querySelector("#editor .lh-circuit__props").hidden`), true);
+  assert.equal(await cardHeight(), withProps, "selecting a part does not change the card's height");
+
+  // ---- resize a part with its corner handle; boxes keep a readable minimum ----
+  await click(`[data-comp="c1"] .lh-body`);
+  const handle = await center(`[data-resize="c1"]`);
+  const dragBy = async (from, dx, dy) => {
+    mouse("mouseMove", from); await settle(); mouse("mouseDown", from);
+    for (let i = 1; i <= 6; i++) { mouse("mouseMove", { x: Math.round(from.x + (dx * i) / 6), y: Math.round(from.y + (dy * i) / 6) }); await wait(8); }
+    mouse("mouseUp", { x: from.x + dx, y: from.y + dy }); await settle();
+  };
+  const zoomNow = await js(`(() => { const r = document.querySelector("#editor svg").getBoundingClientRect(); return r.width / Number(document.querySelector("#editor svg").getAttribute("viewBox").split(" ")[2]); })()`);
+  await dragBy(handle, Math.round(60 * zoomNow), Math.round(40 * zoomNow));
+  const sized = (await main()).components.find(c => c.id === "c1");
+  assert.ok(sized.w === 120 && sized.h === 80, `c1 grew: ${sized.w}×${sized.h}`);
+  await dragBy(await center(`[data-resize="c1"]`), -Math.round(90 * zoomNow), -Math.round(60 * zoomNow));
+  const shrunk = (await main()).components.find(c => c.id === "c1");
+  assert.equal(shrunk.w, undefined, "an adder never shrinks below its natural size");
+  await dragBy(await center(`[data-resize="c1"]`), Math.round(40 * zoomNow), 0);
+  assert.ok((await main()).components.find(c => c.id === "c1").w > 60);
+  await press("Natural size");
+  assert.equal((await main()).components.find(c => c.id === "c1").w, undefined);
+  await js("window.__editor.handleKeyDown('Escape')"); await settle();
+
+  // ---- the canvas height follows its grip ----
+  const viewportHeight = () => js(`Math.round(document.querySelector("#editor .lh-circuit__viewport").getBoundingClientRect().height)`);
+  const tall = await viewportHeight();
+  await dragBy(await center(".lh-circuit__grip"), 0, 120);
+  const grown = await viewportHeight();
+  assert.ok(Math.abs(grown - (tall + 120)) <= 2, `dragging the grip makes the canvas taller: ${tall} → ${grown}; at grip: ${await js(`(() => { const r = document.querySelector("#editor .lh-circuit__grip").getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.className; })()`)}`);
+
   // ---- live simulation: poke bits of the 4-bit inputs ----
   for (const bit of [0, 2]) await click(`[data-comp="A"] [data-poke="bit:${bit}"]`); // A = 5
   for (const bit of [1, 2]) await click(`[data-comp="B"] [data-poke="bit:${bit}"]`); // B = 6
@@ -145,6 +194,18 @@ app.whenReady().then(async () => {
   page.sendInputEvent({ type: "mouseWheel", x: centerPoint.x, y: centerPoint.y, deltaX: 0, deltaY: -240, modifiers: ["control"], canScroll: true });
   await settle();
   assert.notEqual(await viewBox(), vb, "Ctrl + wheel zooms");
+  // The plain wheel zooms too, and never scrolls the page behind the card.
+  await js(`document.body.style.paddingBottom = "3000px"; window.scrollTo(0, 200)`);
+  await settle();
+  const scrolled = await js("window.scrollY");
+  const vb2 = await viewBox();
+  const inside = await center("svg");
+  for (const deltaY of [-120, 120, 120]) { page.sendInputEvent({ type: "mouseWheel", x: inside.x, y: inside.y, deltaX: 0, deltaY, canScroll: true }); await wait(30); }
+  await settle();
+  assert.notEqual(await viewBox(), vb2, "the wheel zooms the canvas");
+  assert.equal(await js("window.scrollY"), scrolled, "the page did not scroll");
+  await js(`window.scrollTo(0, 0); document.body.style.paddingBottom = ""`);
+  await settle();
   await press(await zoomText());
   assert.equal(await zoomText(), "100%");
   await press("Fit");
@@ -280,7 +341,24 @@ app.whenReady().then(async () => {
   assert.equal(await js(`document.querySelector('#answered [data-comp="S"] .lh-bit-text').textContent`), "1", "0.1.0 XOR with 3 inputs keeps odd parity");
   await shot("4-v1-history");
 
-  const leftovers = await js("window.__teardown(), [...document.querySelectorAll('.lh-circuit, .mock-badge, .lh-circuit-disclosure, .lh-circuit-prompt, .lh-circuit-result')].map(n => (n.parentElement?.id ?? '') + '>' + n.className)");
+  // ---- settings: versions from GitHub (through a mock backend call) ----
+  await js("window.__mountSettings()");
+  for (let i = 0; i < 40 && !(await js(`!!document.querySelector("#settings .lh-circuit-settings__release")`)); i++) await wait(25);
+  assert.deepEqual(await js(`[...document.querySelectorAll("#settings .lh-circuit-settings__version")].map(e => e.textContent)`), ["v0.4.0", "v0.3.0"]);
+  assert.match(await js(`document.querySelector("#settings .lh-circuit-settings__summary").textContent`), /Installed: v0\.3\.0.*v0\.4\.0 is available/);
+  await press("Update to v0.4.0", "#settings");
+  for (let i = 0; i < 40 && !(await js(`/Restart LearnHarness/.test(document.querySelector("#settings").textContent)`)); i++) await wait(25);
+  assert.deepEqual(await js("window.__installs"), ["0.4.0"]);
+  assert.deepEqual(await js(`[...document.querySelectorAll("#settings .lh-circuit-settings__button")].map(b => b.textContent)`), ["Check for updates"], "nothing else installs before the restart");
+  await js(`window.scrollTo(0, 0); document.querySelectorAll(".slot").forEach(s => { if (!s.contains(document.getElementById("settings"))) s.style.display = "none"; })`); await settle();
+  await shot("settings");
+  await js(`document.querySelectorAll(".slot").forEach(s => s.style.display = "")`);
+  await js("window.__mountSettings({ current: '0.4.0' })");
+  for (let i = 0; i < 40 && !(await js(`!!document.querySelector("#settings .lh-circuit-settings__release")`)); i++) await wait(25);
+  await press("Downgrade", "#settings");
+  assert.match(await js(`document.querySelector("#settings").textContent`), /Go back to this older version\?/, "a downgrade asks first");
+
+  const leftovers = await js("window.__teardown(), [...document.querySelectorAll('.lh-circuit, .mock-badge, .lh-circuit-disclosure, .lh-circuit-prompt, .lh-circuit-result, .lh-circuit-settings')].map(n => (n.parentElement?.id ?? '') + '>' + n.className)");
   assert.deepEqual(leftovers, [], "cleanup must remove every plugin node");
   assert.deepEqual(errors, []);
   console.log(`browser: all checks passed${shots ? `; screenshots in ${shots}` : ""}`);
