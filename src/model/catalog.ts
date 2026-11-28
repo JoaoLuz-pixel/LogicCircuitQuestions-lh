@@ -97,6 +97,8 @@ const b0 = (ins: Inputs, name: string): Bit => ins[name]?.[0] ?? Z;
 
 // ---- gates ----------------------------------------------------------------
 function gateLayout(n: number): Layout {
+  // One-input gates (NOT, buffers) are small, like Logisim's: 30 × 20.
+  if (n === 1) return { w: 30, h: 20, ports: [{ name: "in", dir: "in", width: 1, x: -10, y: 10, side: "left" }, { name: "out", dir: "out", width: 1, x: 40, y: 10, side: "right" }] };
   const h = Math.max(40, n * 20);
   const ports = place(range(n).map(i => pin(n === 1 ? "in" : `in${i}`, "in")), "left", 60, h);
   return { w: 60, h, ports: [...ports, { name: "out", dir: "out", width: 1, x: 70, y: h / 2, side: "right" }] };
@@ -129,7 +131,7 @@ function controlled(type: string, name: string, invert: boolean): ComponentDef {
     type, category: "Gates", name, role: "logic", gate: true, attrs: [width(), label],
     layout: a => {
       const base = gateLayout(1);
-      return withWidth({ ...base, ports: [...base.ports, { name: "ctrl", dir: "in", width: 1, x: 30, y: 50, side: "bottom" }] }, num(a, "width"));
+      return withWidth({ ...base, ports: [...base.ports, { name: "ctrl", dir: "in", width: 1, x: 10, y: base.h + 10, side: "bottom" }] }, num(a, "width"));
     },
     eval(ins, a) {
       const w = num(a, "width"), c = b0(ins, "ctrl");

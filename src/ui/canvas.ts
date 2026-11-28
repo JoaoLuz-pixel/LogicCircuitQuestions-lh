@@ -463,9 +463,10 @@ export function createCircuitCanvas(container: HTMLElement, options: CanvasOptio
       const layout = layoutOf(c, ctx);
       const g = svgEl("g", { class: `lh-comp${selection?.kind === "comp" && selection.id === c.id ? " is-selected" : ""}`, transform: `translate(${c.x} ${c.y})`, "data-comp": c.id });
       if (selection?.kind === "comp" && selection.id === c.id) g.append(svgEl("rect", { x: -6, y: -6, width: layout.w + 12, height: layout.h + 12, rx: 4, class: "lh-selection" }));
-      const isGate = def.category === "Gates" && def.type !== "ODDPARITY" && def.type !== "EVENPARITY";
+      // OR and XOR outlines have a curved back: their input stubs reach into it.
+      const curvedBack = ["OR", "NOR", "XOR", "XNOR"].includes(def.type) ? Math.round((14 * layout.w) / 60) : 0;
       for (const p of layout.ports) {
-        const edge = p.side === "left" ? { x: isGate ? 14 : 0, y: p.y } : p.side === "right" ? { x: layout.w, y: p.y } : p.side === "bottom" ? { x: p.x, y: layout.h } : { x: p.x, y: 0 };
+        const edge = p.side === "left" ? { x: curvedBack, y: p.y } : p.side === "right" ? { x: layout.w, y: p.y } : p.side === "bottom" ? { x: p.x, y: layout.h } : { x: p.x, y: 0 };
         if (c.type !== "SPLITTER") g.append(svgEl("line", { x1: edge.x, y1: edge.y, x2: p.x, y2: p.y, class: `lh-stub ${p.width > 1 ? "is-wide" : ""}` }));
       }
       g.append(drawBody(c, def, attrs, layout, {
@@ -506,7 +507,7 @@ export function createCircuitCanvas(container: HTMLElement, options: CanvasOptio
     circuitTools.replaceChildren();
     if (editable) {
       circuitTools.append(button("+ Circuit", "New circuit, reusable as a block", () => addCircuit()));
-      if (current !== project.main) circuitTools.append(button("Delete circuit", `Delete ${current} and its blocks`, () => deleteCircuit(current), "is-danger"));
+      if (current !== project.main) circuitTools.append(button("Delete", `Delete the ${current} circuit and its blocks`, () => deleteCircuit(current), "is-danger"));
     }
     // Palette.
     palette.hidden = !editable;

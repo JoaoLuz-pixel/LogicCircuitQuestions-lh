@@ -72,7 +72,8 @@ export function layoutOf(component: Component, ctx: LayoutContext): Layout {
 }
 
 /** Components drawn as a gate outline whose width and height may change. */
-const RESIZABLE_GATES = new Set(["AND", "OR", "NAND", "NOR", "XOR", "XNOR"]);
+const RESIZABLE_GATES = new Set(["AND", "OR", "NAND", "NOR", "XOR", "XNOR", "NOT", "BUF", "CTRLBUF", "CTRLINV"]);
+const ONE_INPUT_GATES = new Set(["NOT", "BUF", "CTRLBUF", "CTRLINV"]);
 const RESIZABLE_CATEGORIES = new Set(["Plexers", "Arithmetic", "Memory"]);
 const RESIZABLE_TYPES = new Set(["SUB", "EXTENDER", "ODDPARITY", "EVENPARITY"]);
 export function isResizable(type: string): boolean {
@@ -83,13 +84,14 @@ export function isResizable(type: string): boolean {
 /**
  * Natural and smallest sizes. Boxes with labelled ports and blocks never shrink
  * below their natural size, so every label stays readable; plain gates may shrink
- * down to 10 units between inputs.
+ * down to 10 units between inputs, and one-input gates to 20 × 10.
  */
 export function sizeLimits(component: Component, ctx: LayoutContext): { w: number; h: number; minW: number; minH: number } | null {
   if (!isResizable(component.type)) return null;
   const def = CATALOG.get(component.type)!;
   const base = def.layout(resolveAttrs(def, component.attrs), ctx);
   if (!RESIZABLE_GATES.has(component.type)) return { w: base.w, h: base.h, minW: base.w, minH: base.h };
+  if (ONE_INPUT_GATES.has(component.type)) return { w: base.w, h: base.h, minW: 20, minH: 10 };
   const inputs = base.ports.filter(p => p.side === "left").length;
   return { w: base.w, h: base.h, minW: 40, minH: Math.max(20, inputs * 10) };
 }

@@ -37,6 +37,12 @@
   flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden;
   scrollbar-width: thin; overscroll-behavior-x: contain;
 }
+/* A clear edge where a scrolling row meets the fixed controls on its right. */
+.lh-circuit__scroll + .lh-circuit__group {
+  align-self: stretch;
+  padding-left: 0.6rem;
+  border-left: 1px solid color-mix(in srgb, var(--lh-ink) 70%, transparent);
+}
 .lh-circuit__cats-row { display: flex; flex-wrap: nowrap; align-items: center; gap: 0.6rem; padding: 0 0.5rem; border-bottom: 1px solid color-mix(in srgb, var(--border, #434343) 60%, transparent); }
 .lh-circuit__cats { display: flex; flex-wrap: nowrap; gap: 0; }
 .lh-circuit__parts-row { display: flex; flex-wrap: nowrap; align-items: center; padding: 0.35rem 0.5rem; }

@@ -52,7 +52,7 @@ function gateShape(type: string, h: number, width = 60): { body: string; extra?:
     case "AND": case "NAND": shape = { body: `M0 0 H${w / 2} A${w / 2} ${mid} 0 0 1 ${w / 2} ${h} H0 Z` }; break;
     case "OR": case "NOR": shape = { body: `M0 0 Q${w * 0.33} ${mid} 0 ${h} Q${w * 0.66} ${h} ${w} ${mid} Q${w * 0.66} 0 0 0 Z` }; break;
     case "XOR": case "XNOR": shape = { body: `M8 0 Q${8 + w * 0.3} ${mid} 8 ${h} Q${w * 0.7} ${h} ${w} ${mid} Q${w * 0.7} 0 8 0 Z`, extra: `M1 0 Q${1 + w * 0.3} ${mid} 1 ${h}` }; break;
-    default: shape = { body: `M4 ${mid - 18} L${w} ${mid} L4 ${mid + 18} Z` };
+    default: shape = { body: `M0 0 L${w} ${mid} L0 ${h} Z` }; // NOT and buffers: a triangle filling the body
   }
   return bubble ? { ...shape, bubble } : shape;
 }
@@ -79,7 +79,7 @@ export function drawBody(comp: Component, def: ComponentDef, attrs: Attrs, layou
       if (attrs.width !== 1) g.classList.add("is-wide");
       g.append(el("path", { d: shape.body, class: "lh-body" }));
       if (shape.extra) g.append(el("path", { d: shape.extra, class: "lh-line" }));
-      if (shape.bubble) g.append(el("circle", { cx: shape.bubble[0], cy: shape.bubble[1], r: 4.5, class: "lh-body" }));
+      if (shape.bubble) g.append(el("circle", { cx: shape.bubble[0], cy: shape.bubble[1], r: Math.min(4.5, h / 2), class: "lh-body" }));
       const t = GATE_TEXT[def.type] ?? "";
       if (t && w >= 40 && h >= 24) text((def.type.startsWith("X") ? 32 : 26) * w / 60, h / 2, t, "lh-gate-text");
       break;

@@ -296,7 +296,20 @@ app.whenReady().then(async () => {
   await press("Tick (clock 0)");
   await tagButtons();
   assert.ok(await js(`!!document.querySelector('#editor button[data-test="Tick (clock 1)"]')`));
-  await press("Delete");
+  await press("Delete", "#editor .lh-circuit__cats-row");
+
+  // ---- a NOT gate is small (30 × 20) and resizable ----
+  await press("Gates");
+  await press("NOT");
+  const notId = await js(`document.querySelector("#editor .lh-circuit__props-title").textContent.split(" ")[0]`);
+  const notBody = () => js(`(() => { const svg = document.querySelector("#editor svg"); const r = document.querySelector('#editor [data-comp="${notId}"] .lh-body').getBoundingClientRect(); const k = svg.getBoundingClientRect().width / Number(svg.getAttribute("viewBox").split(" ")[2]); return [Math.round(r.width / k), Math.round(r.height / k)]; })()`);
+  assert.deepEqual(await notBody(), [21, 20], "a NOT gate is 30 × 20: a 21-wide triangle and its bubble");
+  const k = await js(`(() => { const svg = document.querySelector("#editor svg"); return svg.getBoundingClientRect().width / Number(svg.getAttribute("viewBox").split(" ")[2]); })()`);
+  await dragBy(await center(`[data-resize="${notId}"]`), Math.round(30 * k), Math.round(20 * k));
+  const grownNot = (await main()).components.find(c => c.id === notId);
+  assert.deepEqual([grownNot.w, grownNot.h], [60, 40], "the NOT gate can be resized");
+  await shot("5-not-gate");
+  await press("Delete", "#editor .lh-circuit__cats-row");
 
   // ---- host keys: Escape drops the selection, then passes ----
   await click(`[data-comp="c1"] .lh-body`);

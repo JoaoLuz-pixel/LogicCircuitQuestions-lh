@@ -259,7 +259,10 @@ test("resizing: ports spread with the size, readable minimums, saved sizes valid
   const adder = { id: "a", type: "ADDER", x: 0, y: 0 };
   const limits = sizeLimits(adder, ctx)!;
   assert.equal(limits.minW, limits.w, "labelled boxes never shrink below their natural size");
-  assert.equal(sizeLimits({ id: "n", type: "NOT", x: 0, y: 0 }, ctx), null);
+  assert.deepEqual(sizeLimits({ id: "n", type: "NOT", x: 0, y: 0 }, ctx), { w: 30, h: 20, minW: 20, minH: 10 }, "NOT is small and resizable");
+  const bigNot = layoutOf({ id: "n", type: "NOT", x: 0, y: 0, w: 60, h: 40 }, ctx);
+  assert.deepEqual(bigNot.ports.map(q => [q.name, q.x, q.y]), [["in", -10, 20], ["out", 70, 20]]);
+  assert.deepEqual(layoutOf({ id: "b", type: "CTRLBUF", x: 0, y: 0 }, ctx).ports.find(q => q.name === "ctrl"), { name: "ctrl", dir: "in", width: 1, x: 10, y: 30, side: "bottom" });
   assert.equal(sizeLimits({ id: "p", type: "PIN", x: 0, y: 0 }, ctx), null);
 
   const pins = { inputs: [{ name: "A", width: 1 }], outputs: [{ name: "Y", width: 1 }] };
