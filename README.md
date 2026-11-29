@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/JoaoLuz-pixel/LogicCircuitQuestions-lh/main/docs/logo.png" alt="Logic circuit questions logo: an AND gate whose inputs and output light up green" width="160">
+</p>
+
 # Logic circuit questions
 
 A LearnHarness plugin for **teaching questions and practice problems about digital circuits**,
@@ -7,6 +11,8 @@ another. They can toggle inputs, press buttons, tick the clock and watch every w
 On submission the design is simulated and checked against the teacher's tests. It works like
 the [Coding questions](https://github.com/amosblomqvist/learnharness/tree/main/plugins/coding-questions)
 plugin does for code.
+
+![The circuit editor: a 4-bit ripple-carry adder built from four full-adder blocks, with A = 5, B = 6 and Cin = 1 lighting up the wires](https://raw.githubusercontent.com/JoaoLuz-pixel/LogicCircuitQuestions-lh/main/docs/editor.png)
 
 - **Teaching:** the teacher gets a `circuit_question` tool (type `circuit`, label *Circuit question*).
 - **Practice:** practice agents get a `circuit_problem` tool (type `circuit`, label *Circuit problem*).
