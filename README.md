@@ -2,6 +2,17 @@
   <img src="https://raw.githubusercontent.com/JoaoLuz-pixel/LogicCircuitQuestions-lh/main/docs/logo.png" alt="Logic circuit questions logo: an AND gate whose inputs and output light up green" width="160">
 </p>
 
+<p align="center">
+  <a href="#components">Components</a> ·
+  <a href="#editor">Editor</a> ·
+  <a href="#question-and-test-contract-contract-version-2">Question contract</a> ·
+  <a href="#compatibility">Compatibility</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#updating-and-going-back-to-an-older-version">Updating</a> ·
+  <a href="#development">Development</a> ·
+  <a href="#license">License</a>
+</p>
+
 # Logic circuit questions
 
 A LearnHarness plugin for **teaching questions and practice problems about digital circuits**,
