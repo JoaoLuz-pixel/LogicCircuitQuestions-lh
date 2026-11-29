@@ -34,6 +34,23 @@ const MIN_ZOOM = 0.25, MAX_ZOOM = 4;
 const MIN_VIEW_HEIGHT = 200, MAX_VIEW_HEIGHT = 1400;
 /** The smallest saved position (room above for a pin's label). */
 const MIN_X = 0, MIN_Y = 10;
+
+/**
+ * In the editor a part may sit anywhere, past the top and left edges too, and
+ * nothing else moves. Saved positions can't be negative (versions up to 0.9.1
+ * refuse them), so the saved copy moves each circuit as one block just far
+ * enough; that changes nothing about how it works or looks.
+ */
+export function forSaving(project: Project): Project {
+  const copy = clone(project);
+  for (const c of copy.circuits) {
+    if (!c.components.length) continue;
+    const dx = Math.max(0, MIN_X - Math.min(...c.components.map(k => k.x)));
+    const dy = Math.max(0, MIN_Y - Math.min(...c.components.map(k => k.y)));
+    if (dx || dy) for (const k of c.components) { k.x += dx; k.y += dy; }
+  }
+  return copy;
+}
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const snap = (v: number) => Math.round(v / 10) * 10;
 
@@ -176,7 +193,7 @@ export function createCircuitCanvas(container: HTMLElement, options: CanvasOptio
     if (selection?.kind === "wire" && selection.index >= circuit().wires.length) selection = null;
     rebuildSim(true);
     render();
-    options.onChange?.(clone(project));
+    options.onChange?.(forSaving(project));
   }
   const mutate = (fn: (draft: Project, here: CircuitDoc) => string | void) => {
     const draft = clone(project);
@@ -217,19 +234,17 @@ export function createCircuitCanvas(container: HTMLElement, options: CanvasOptio
 
   function addComponent(type: string, attrs?: Attrs): void {
     if (!editable) return;
-    let shift = { dx: 0, dy: 0 };
     mutate((draft, here) => {
       const comp: Component = { id: nextId(here), type, x: 0, y: 0, ...(attrs ? { attrs } : {}) };
       const ctx = layoutContext(draft);
       const spot = freeSpot(here, layoutOf(comp, ctx), ctx);
       here.components.push(comp);
-      shift = placeAt(here, comp.id, spot.x, spot.y); // where the view is, even past the top-left edge
+      Object.assign(comp, spot); // where the view is, even past the top-left edge
       selection = { kind: "comp", id: comp.id };
       const def = CATALOG.get(type)!;
       return type === "PIN" ? `Added pin ${comp.id}: the pins of a circuit become the ports of its block. Set Output pin in its properties for outputs.`
         : `Added ${type === "SUB" ? `block ${String(attrs?.circuit)}` : def.name} ${comp.id}. Drag it to move; drag from a port to wire it.`;
     });
-    if (shift.dx || shift.dy) { followShift(shift); applyView(); }
   }
 
   function connect(a: string, b: string): void {
@@ -714,24 +729,6 @@ export function createCircuitCanvas(container: HTMLElement, options: CanvasOptio
     return c && p ? { x: c.x + p.x, y: c.y + p.y, side: p.side } : null;
   };
 
-  /**
-   * Move a part anywhere. Saved positions can't be negative (older versions refuse
-   * them), so past the top or left edge the whole circuit slides the other way
-   * instead; followShift moves the view with it, so nothing jumps on screen.
-   */
-  function placeAt(here: CircuitDoc, id: string, x: number, y: number): { dx: number; dy: number } {
-    const dx = Math.max(0, MIN_X - x), dy = Math.max(0, MIN_Y - y);
-    for (const k of here.components) {
-      if (k.id === id) { k.x = x + dx; k.y = y + dy; }
-      else if (dx || dy) { k.x += dx; k.y += dy; }
-    }
-    return { dx, dy };
-  }
-  function followShift(shift: { dx: number; dy: number }): void {
-    panX += shift.dx;
-    panY += shift.dy;
-  }
-
   const onPointerDown = (event: PointerEvent) => {
     if (disposed || event.button !== 0) return;
     const target = event.target as Element;
@@ -835,9 +832,9 @@ export function createCircuitCanvas(container: HTMLElement, options: CanvasOptio
     if (!c || (c.x === x && c.y === y)) return;
     drag.moved = true;
     const draft = clone(project);
-    const shift = placeAt(circuitOf(draft, current)!, id, x, y);
+    const moved = circuitOf(draft, current)!.components.find(k => k.id === id)!;
+    moved.x = x; moved.y = y; // anywhere: past the top and left edges too
     project = draft;
-    followShift(shift);
     render();
   };
   const onPointerUp = (event: PointerEvent) => {
@@ -922,9 +919,7 @@ export function createCircuitCanvas(container: HTMLElement, options: CanvasOptio
     if (move && selection?.kind === "comp") {
       event.preventDefault();
       const id = selection.id;
-      let shift = { dx: 0, dy: 0 };
-      mutate((_d, here) => { const c = here.components.find(k => k.id === id); if (c) shift = placeAt(here, id, c.x + move[0], c.y + move[1]); });
-      if (shift.dx || shift.dy) { followShift(shift); applyView(); }
+      mutate((_d, here) => { const c = here.components.find(k => k.id === id); if (c) { c.x += move[0]; c.y += move[1]; } });
     }
   };
   svg.addEventListener("pointerdown", onPointerDown);
@@ -949,7 +944,8 @@ export function createCircuitCanvas(container: HTMLElement, options: CanvasOptio
   return {
     root,
     setProject(next) {
-      if (disposed || same(next, project)) return;
+      // The host echoing what was just saved (shifted for saving) changes nothing on screen.
+      if (disposed || same(next, project) || same(next, forSaving(project))) return;
       project = clone(next);
       if (!circuitOf(project, current)) current = project.main;
       if (selection?.kind === "comp" && !circuit().components.some(c => c.id === (selection as { id: string }).id)) selection = null;

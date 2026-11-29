@@ -315,13 +315,22 @@ app.whenReady().then(async () => {
   for (let i = 0; i < 4; i++) await press("−");
   const notTop = () => js(`(() => { const r = document.querySelector('#editor [data-comp="${notId}"] .lh-body').getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y) }; })()`);
   const svgTop = await js(`Math.round(document.querySelector("#editor svg").getBoundingClientRect().top)`);
+  const others = () => js(`[...document.querySelectorAll('#editor [data-comp]')].filter(n => n.getAttribute("data-comp") !== "${notId}").map(n => { const r = n.getBoundingClientRect(); return n.getAttribute("data-comp") + "@" + Math.round(r.x) + "," + Math.round(r.y); })`);
+  const othersBefore = await others();
   const startTop = await notTop();
   const target = { x: Math.max(40, startTop.x - 200), y: svgTop + 15 };
   await dragBy(await center(`[data-comp="${notId}"] .lh-body`), target.x - startTop.x, target.y - startTop.y);
   const endTop = await notTop();
+  assert.deepEqual(await others(), othersBefore, "the rest of the circuit stays where it is on screen");
+  // The host sends the saved (shifted) answer back: still nothing moves.
+  const notAfterDrag = await notTop();
+  await js(`window.__editor.update({ answer: JSON.parse(JSON.stringify(window.__published.at(-1))), active: true })`);
+  await settle();
+  assert.deepEqual(await others(), othersBefore, "echoing the saved answer moves nothing");
+  assert.deepEqual(await notTop(), notAfterDrag);
   assert.ok(Math.abs(endTop.y - target.y) <= 8 && Math.abs(endTop.x - target.x) <= 8, `the gate went where it was dragged: ${JSON.stringify({ startTop, target, endTop })}`);
   const placed = (await main()).components;
-  assert.ok(placed.every(c => c.x >= 0 && c.y >= 10), "saved positions stay in range: the circuit slid instead");
+  assert.ok(placed.every(c => c.x >= 0 && c.y >= 10), "saved positions stay in range (the saved copy is moved as one block)");
   await press("Fit");
   await press("Delete", "#editor .lh-circuit__cats-row");
 
