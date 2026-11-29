@@ -1,6 +1,8 @@
+import type { PluginFrontendContext } from "learnharness-plugin-api";
 import { compareVersions, FIRST_SWITCHABLE_VERSION, OP_INSTALL, OP_RELEASES, type InstallResult, type ReleaseInfo, type ReleaseList } from "../update/shared.ts";
 
 type Call = <T>(operation: string, input?: unknown) => Promise<T>;
+type Ui = Pick<PluginFrontendContext["ui"], "mountMarkdown">;
 
 /**
  * The plugin's settings page: which version is installed, whether a newer one
@@ -8,7 +10,7 @@ type Call = <T>(operation: string, input?: unknown) => Promise<T>;
  * back to. The backend downloads and swaps the files; the app picks them up on
  * its next start.
  */
-export function mountReleaseSettings(container: HTMLElement, signal: AbortSignal, call: Call, installedVersion: string): () => void {
+export function mountReleaseSettings(container: HTMLElement, signal: AbortSignal, call: Call, installedVersion: string, ui?: Ui): () => void {
   const doc = container.ownerDocument;
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text?: string) => {
     const node = doc.createElement(tag);
@@ -21,12 +23,19 @@ export function mountReleaseSettings(container: HTMLElement, signal: AbortSignal
   const summary = el("p", "lh-circuit-settings__summary");
   summary.setAttribute("aria-live", "polite");
   const actions = el("div", "lh-circuit-settings__actions");
+  // Status on the left, Update / Check for updates on the right of the same line.
+  const head = el("div", "lh-circuit-settings__head");
+  head.append(summary, actions);
+  const notices = el("div", "lh-circuit-settings__notices");
   const list = el("ul", "lh-circuit-settings__list");
   const foot = el("p", "lh-circuit-settings__hint");
-  root.append(summary, actions, list, foot);
+  root.append(head, notices, list, foot);
   container.append(root);
 
   let state: ReleaseList | null = null;
+  /** Release notes rendered by the app's own Markdown widget, remounted on each render. */
+  let notesMounts: { dispose(): void }[] = [];
+  const releaseNotes = () => { for (const m of notesMounts.splice(0)) { try { m.dispose(); } catch { /* already gone */ } } };
   let busy = false;
   let confirming: string | null = null;
   let message: { text: string; kind: "ok" | "error" } | null = null;
@@ -90,9 +99,12 @@ export function mountReleaseSettings(container: HTMLElement, signal: AbortSignal
     const check = button(busy ? "Checking…" : "Check for updates", () => void refresh(true));
     check.disabled = busy;
     actions.append(check);
-    if (message) actions.append(el("span", `lh-circuit-settings__message is-${message.kind}`, message.text));
-    if (state?.blocked) actions.append(el("span", "lh-circuit-settings__message is-error", state.blocked));
+    notices.replaceChildren();
+    if (message) notices.append(el("p", `lh-circuit-settings__message is-${message.kind}`, message.text));
+    if (state?.blocked) notices.append(el("p", "lh-circuit-settings__message is-error", state.blocked));
+    notices.hidden = !notices.childElementCount;
 
+    releaseNotes();
     list.replaceChildren();
     for (const r of releases) {
       const item = el("li", "lh-circuit-settings__release");
@@ -117,7 +129,14 @@ export function mountReleaseSettings(container: HTMLElement, signal: AbortSignal
       if (r.notes?.trim()) {
         const details = el("details", "lh-circuit-settings__notes");
         details.append(el("summary", "", "Release notes"));
-        details.append(el("pre", "", r.notes.trim()));
+        const body = el("div", "lh-circuit-settings__notes-body");
+        details.append(body);
+        try {
+          if (!ui) throw new Error("no markdown widget");
+          notesMounts.push(ui.mountMarkdown(body, { text: r.notes.trim() }, { signal }));
+        } catch {
+          body.append(el("pre", "", r.notes.trim())); // plain text if the widget is unavailable
+        }
         if (r.url) {
           const link = el("a", "", "Open on GitHub");
           link.href = r.url;
@@ -133,7 +152,7 @@ export function mountReleaseSettings(container: HTMLElement, signal: AbortSignal
     foot.textContent = `Releases come from github.com/${state?.repository || "…"}. Versions older than v${FIRST_SWITCHABLE_VERSION} are not listed: they can't switch versions, so you could not come back. Installing replaces only the plugin's code: saved questions and answers are not touched.`;
   }
 
-  const dispose = () => root.remove();
+  const dispose = () => { releaseNotes(); root.remove(); };
   signal.addEventListener("abort", dispose, { once: true });
   render();
   void refresh(false);

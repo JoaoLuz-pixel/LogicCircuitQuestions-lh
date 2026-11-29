@@ -54,7 +54,7 @@ export function activate(ctx: PluginFrontendContext): () => void {
   } satisfies PluginProblemRenderer);
   // Settings → this plugin: check for, update to, or go back to a release.
   const unregisterSettings = typeof ctx.registerSettings === "function"
-    ? ctx.registerSettings((container: HTMLElement, signal: AbortSignal) => mountReleaseSettings(container, signal, (op, input) => ctx.call(op, input), ctx.manifest.version))
+    ? ctx.registerSettings((container: HTMLElement, signal: AbortSignal) => mountReleaseSettings(container, signal, (op, input) => ctx.call(op, input), ctx.manifest.version, ctx.ui))
     : () => {};
   return () => { try { unregisterSettings(); unregisterProblem(); } finally { unregisterQuestion(); } };
 }

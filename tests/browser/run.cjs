@@ -309,6 +309,20 @@ app.whenReady().then(async () => {
   const grownNot = (await main()).components.find(c => c.id === notId);
   assert.deepEqual([grownNot.w, grownNot.h], [60, 40], "the NOT gate can be resized");
   await shot("5-not-gate");
+
+  // ---- zoomed out, a part follows the pointer past the top and left edges ----
+  await press("Fit");
+  for (let i = 0; i < 4; i++) await press("−");
+  const notTop = () => js(`(() => { const r = document.querySelector('#editor [data-comp="${notId}"] .lh-body').getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y) }; })()`);
+  const svgTop = await js(`Math.round(document.querySelector("#editor svg").getBoundingClientRect().top)`);
+  const startTop = await notTop();
+  const target = { x: Math.max(40, startTop.x - 200), y: svgTop + 15 };
+  await dragBy(await center(`[data-comp="${notId}"] .lh-body`), target.x - startTop.x, target.y - startTop.y);
+  const endTop = await notTop();
+  assert.ok(Math.abs(endTop.y - target.y) <= 8 && Math.abs(endTop.x - target.x) <= 8, `the gate went where it was dragged: ${JSON.stringify({ startTop, target, endTop })}`);
+  const placed = (await main()).components;
+  assert.ok(placed.every(c => c.x >= 0 && c.y >= 10), "saved positions stay in range: the circuit slid instead");
+  await press("Fit");
   await press("Delete", "#editor .lh-circuit__cats-row");
 
   // ---- host keys: Escape drops the selection, then passes ----
@@ -363,6 +377,8 @@ app.whenReady().then(async () => {
   for (let i = 0; i < 40 && !(await js(`/Restart LearnHarness/.test(document.querySelector("#settings").textContent)`)); i++) await wait(25);
   assert.deepEqual(await js("window.__installs"), ["0.4.0"]);
   assert.deepEqual(await js(`[...document.querySelectorAll("#settings .lh-circuit-settings__button")].map(b => b.textContent)`), ["Check for updates"], "nothing else installs before the restart");
+  assert.equal(await js(`document.querySelectorAll("#settings .lh-circuit-settings__notes .mock-markdown").length`), 2, "release notes go through the app's Markdown widget");
+  assert.equal(await js(`(() => { const a = document.querySelector("#settings .lh-circuit-settings__summary").getBoundingClientRect(), b = document.querySelector("#settings .lh-circuit-settings__actions").getBoundingClientRect(); return b.top < a.bottom && a.top < b.bottom && b.left > a.right; })()`), true, "the version buttons sit on the right of the status line");
   await js(`window.scrollTo(0, 0); document.querySelectorAll(".slot").forEach(s => { if (!s.contains(document.getElementById("settings"))) s.style.display = "none"; })`); await settle();
   await shot("settings");
   await js(`document.querySelectorAll(".slot").forEach(s => s.style.display = "")`);
